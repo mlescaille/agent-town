@@ -55,6 +55,9 @@ function verifyJwsPeek(
   userKeys: Record<string, OkpPublicJwk>,
   now: number,
 ): UserRequestClaims {
+  if (typeof token !== "string") {
+    throw new LicenseError("malformed", "user request is not a JWS");
+  }
   const parts = token.split(".");
   if (parts.length !== 3) throw new LicenseError("malformed", "user request is not a JWS");
   let payload: Record<string, unknown>;

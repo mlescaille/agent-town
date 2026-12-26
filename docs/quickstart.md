@@ -20,7 +20,7 @@ pnpm build
 pnpm exec agentlicense --help
 ```
 
-`pnpm install` builds the packages. The repository is private until its owner makes it public, so the clone works for people who already have access. After a publish, the same CLI is `npm install -g agentlicense`.
+`pnpm install` builds the packages. You can also install the CLI directly from GitHub with `npm install github:mlescaille/agent-town`. After an npm publish, the same CLI is `npm install -g agentlicense`.
 
 `npm install github:mlescaille/agent-town` installs this repository as a package and builds it, once npm can read the repository. The command name is still `agentlicense`.
 
