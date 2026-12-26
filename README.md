@@ -1,6 +1,6 @@
 # Agent License
 
-**Cryptographically signed agent-to-tool mandates verified outside the agent by an independent Cedar policy checkpoint, OpenID AuthZEN, and an append-only Merkle decision log.**
+**Cryptographically signed agent-to-tool licenses verified outside the agent by an independent Cedar policy checkpoint, OpenID AuthZEN, and an append-only Merkle decision log.**
 
 - **Live Site & Interactive Spec (no setup):** https://agent-license-seven.vercel.app/
 - **Companion Multi-Hop A2A Composition:** [mlescaille/a2a-auth-broker](https://github.com/mlescaille/a2a-auth-broker) (deployed live on Cloudflare Workers)
@@ -13,7 +13,7 @@
 ## Try It in Two Minutes
 
 ### No setup: browse the live site and spec
-Open https://agent-license-seven.vercel.app/ to explore the mandate model, interactive credential card, CLI reference, and OpenID AuthZEN checkpoint flow.
+Open https://agent-license-seven.vercel.app/ to explore the license model, interactive credential card, CLI reference, and OpenID AuthZEN checkpoint flow.
 
 ### Run locally (30-second CLI walkthrough + end-to-end demo)
 Requires Node.js 22+ and pnpm 9:
@@ -65,9 +65,9 @@ const call = licensed(fetch, {
 
 ## What It Does
 
-An issuer signs a compact Ed25519 JWS license naming the agent, the user, the mandate (`direct_request`, `user_goal`, or `agent_initiated`), the allowed actions/locations, and the call budget. Each tool call carries that license plus a fresh agent-signed justification. An external **Checkpoint** verifies the signatures, originating user-request hash, delegation attenuation (`act` chain), replay protection, and a **Cedar** policy over **OpenID AuthZEN 1.0**, appends every allow or deny decision to an append-only **Merkle log**, and forwards the call to the upstream tool only on `allow`.
+An issuer signs a compact Ed25519 JWS license naming the agent, the user, the authority basis (`direct_request`, `user_goal`, or `agent_initiated`), the allowed actions/locations, and the call budget. Each tool call carries that license plus a fresh agent-signed justification. An external **Checkpoint** verifies the signatures, originating user-request hash, delegation attenuation (`act` chain), replay protection, and a **Cedar** policy over **OpenID AuthZEN 1.0**, appends every allow or deny decision to an append-only **Merkle log**, and forwards the call to the upstream tool only on `allow`.
 
-| Mandate | Meaning |
+| Authority Basis | Meaning |
 | :--- | :--- |
 | `direct_request` | The user asked for one exact action and location. |
 | `user_goal` | The user set a goal; the agent picks calls inside the granted scope and budget. |
@@ -95,8 +95,8 @@ sequenceDiagram
 
 ## Design Tradeoffs & What I Would Change at Scale
 
-- **External checkpoint enforcement over in-agent guardrails:** Prompt instructions and tool-wrapper hooks running inside the agent process share the agent's failure domain. Separating issuer, checkpoint, Cedar PDP, and Merkle log guarantees the calling agent can never forge its own mandate or skip logging.
-- **Three explicit mandates + signed justifications over coarse OAuth scopes:** Standard OAuth scopes say *what* an API permits, while Agent License also records *under whose authority* (`direct_request` vs. `user_goal` vs. `agent_initiated`) and requires the justification basis to match the mandate before Cedar evaluates the call.
+- **External checkpoint enforcement over in-agent guardrails:** Prompt instructions and tool-wrapper hooks running inside the agent process share the agent's failure domain. Separating issuer, checkpoint, Cedar PDP, and Merkle log guarantees the calling agent can never forge its own grant or skip logging.
+- **Three explicit authority types + signed justifications over coarse OAuth scopes:** Standard OAuth scopes say *what* an API permits, while Agent License also records *under whose authority* (`direct_request` vs. `user_goal` vs. `agent_initiated`) and requires the justification basis to match the granted authority before Cedar evaluates the call.
 - **Localhost prototype (`127.0.0.1`) with serialized in-memory state:** Keeping budgets (`calls` Map), justification replay (`seen` Set), and Ed25519 keys local lets the entire protocol run in milliseconds with zero cloud dependencies, with bounded timeouts (`AbortSignal.timeout`) on the PDP, decision log, and upstream calls so a slow downstream never deadlocks the checkpoint.
 - **What I would change at scale:** Replace in-memory budget/replay state and the single-process promise queue with distributed atomic storage (such as Cloudflare Durable Objects, demonstrated in [`a2a-auth-broker`](https://github.com/mlescaille/a2a-auth-broker), or Redis/Spanner with TTLs), upgrade signatures to hybrid post-quantum (`MLDSA65-Ed25519`) backed by HSM/KMS keys, place the checkpoint in front of real MCP/HTTP tool gateways with mTLS, and replicate Merkle tree heads to an independent transparency witness.
 
