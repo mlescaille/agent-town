@@ -113,11 +113,17 @@ async function handleInvoke(
     policy_decision: combined.policy_decision,
     why: assessment.why,
   };
-  const logged = await fetch(`${options.logUrl}/v1/entries`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(record),
-  });
+  let logged: Response;
+  try {
+    logged = await fetch(`${options.logUrl}/v1/entries`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(record),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    throw new LicenseError("internal", "decision log timed out or is unreachable");
+  }
   if (!logged.ok) {
     throw new LicenseError("internal", "decision log rejected the entry");
   }
@@ -134,18 +140,45 @@ async function handleInvoke(
     determining_policies: combined.determining_policies,
   };
   if (combined.decision === "deny") return { status: 403, body: payload };
-  const upstream = await fetch(`${options.upstreamUrl}/invoke`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action, location, input: body.input ?? null }),
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetch(`${options.upstreamUrl}/invoke`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action, location, input: body.input ?? null }),
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (err) {
+    const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    return {
+      status: timedOut ? 504 : 502,
+      body: {
+        ...payload,
+        reason: timedOut
+          ? "upstream tool timed out after the call was allowed"
+          : "upstream tool was unreachable after the call was allowed",
+      },
+    };
+  }
   if (!upstream.ok) {
     return {
       status: 502,
       body: { ...payload, reason: "upstream tool failed after the call was allowed" },
     };
   }
-  return { status: 200, body: { ...payload, upstream: await upstream.json() } };
+  const rawUpstream = await upstream.text();
+  let upstreamBody: unknown = null;
+  if (rawUpstream) {
+    try {
+      upstreamBody = JSON.parse(rawUpstream);
+    } catch {
+      return {
+        status: 502,
+        body: { ...payload, reason: "upstream tool returned non-JSON after the call was allowed" },
+      };
+    }
+  }
+  return { status: 200, body: { ...payload, upstream: upstreamBody } };
 }
 
 function locationOf(body: Record<string, unknown>): string {

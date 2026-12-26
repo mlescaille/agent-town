@@ -1,33 +1,34 @@
 # Agent License
 
-Signed agent licenses: which agent is calling, who it acts for, and what it may do. Checked outside the agent.
+**Cryptographically signed agent-to-tool mandates verified outside the agent by an independent Cedar policy checkpoint, OpenID AuthZEN, and an append-only Merkle decision log.**
 
-An issuer signs a license that names the agent, the user, the mandate, and the scope. Each call carries that license and a signed justification. A checkpoint that is not the agent checks the signature, the delegation chain, and a Cedar policy, then appends the decision to a Merkle log.
+- **Live Site & Interactive Spec (no setup):** https://agent-license-seven.vercel.app/
+- **Companion Multi-Hop A2A Composition:** [mlescaille/a2a-auth-broker](https://github.com/mlescaille/a2a-auth-broker) (deployed live on Cloudflare Workers)
+- **Byte-Level Format Spec:** [spec/LICENSE-FORMAT.md](spec/LICENSE-FORMAT.md)
 
-This is a prototype. `agentlicense dev` binds to `127.0.0.1`. It is not a production trust service.
+![Agent License site showing a signed user_goal agent credential verified outside the agent](docs/screenshot.png)
 
-## Install
+---
 
-Node.js 22 or newer and pnpm 9. The packages are not on npm yet. Publish names, once a `v*` tag runs the workflow: `agentlicense`, `@agentlicense/sdk`, `@agentlicense/core`.
+## Try It in Two Minutes
+
+### No setup: browse the live site and spec
+Open https://agent-license-seven.vercel.app/ to explore the mandate model, interactive credential card, CLI reference, and OpenID AuthZEN checkpoint flow.
+
+### Run locally (30-second CLI walkthrough + end-to-end demo)
+Requires Node.js 22+ and pnpm 9:
 
 ```sh
 git clone https://github.com/mlescaille/agent-town.git
 cd agent-town
 pnpm install
-pnpm build
-pnpm exec agentlicense --help
+pnpm test
+pnpm demo
 ```
 
-`pnpm install` builds the workspace. The repository is private until it is made public, so the clone requires access. When npm can read the repository, `npm install github:mlescaille/agent-town` installs it and the `agentlicense` command with it.
+`pnpm demo` boots all five local services (issuer, checkpoint, Cedar PDP, Merkle log, upstream tool), runs 11 live allow/deny/delegation/tamper checks, and finishes with `demo: ok`.
 
-After the packages are published:
-
-```text
-npm install -g agentlicense
-npm install @agentlicense/sdk
-```
-
-## 30 seconds
+Try issuing and dry-running a signed license directly from the CLI:
 
 ```sh
 pnpm exec agentlicense keys init
@@ -47,7 +48,7 @@ pnpm exec agentlicense check \
   --why "Reading today's events is how the summary gets its facts."
 ```
 
-`keys init` writes Ed25519 keys under `.agent-license/`. `issue` prints a compact JWS. `check` dry-runs the call. A full walkthrough, including a denied call and a sub-agent, is in [docs/quickstart.md](docs/quickstart.md).
+Or wrap `fetch` in TypeScript with `@agentlicense/sdk` (full runnable file in [examples/sdk-quickstart/main.mjs](examples/sdk-quickstart/main.mjs)):
 
 ```ts
 import { licensed } from "@agentlicense/sdk";
@@ -60,35 +61,17 @@ const call = licensed(fetch, {
 });
 ```
 
-The runnable file is [examples/sdk-quickstart/main.mjs](examples/sdk-quickstart/main.mjs).
+---
 
-## Docs
+## What It Does
 
-| | |
-| --- | --- |
-| [Quickstart](docs/quickstart.md) | Install, issue, inspect, check |
-| [Concepts](docs/concepts.md) | License, three mandates, delegation, checkpoint, policy, log |
-| [CLI](docs/cli.md) | Every command and flag, generated from `agentlicense --help` |
-| [SDK](docs/sdk.md) | `licensed(fetch)` and the core API |
-| [Checkpoint](docs/checkpoint.md) | `agentlicense dev` on localhost |
-| [FAQ](docs/faq.md) | What is real, including open pull request #1 |
-| [Spec](spec/LICENSE-FORMAT.md) | Byte-level token rules |
-| [Roadmap](ROADMAP.md) | MCP gateway and known limits |
-| [AGENTS.md](AGENTS.md) | How an agent should present a license |
-
-The site in `site/` is the same docs, using the landing page's CSS. `site/llms.txt` is the agent index. `site/.well-known/agent-license.json` is a proposed descriptor, not an IANA registration. The policy decision point's `/.well-known/authzen-configuration` route is implemented.
-
-## Mandates
-
-A license carries exactly one:
+An issuer signs a compact Ed25519 JWS license naming the agent, the user, the mandate (`direct_request`, `user_goal`, or `agent_initiated`), the allowed actions/locations, and the call budget. Each tool call carries that license plus a fresh agent-signed justification. An external **Checkpoint** verifies the signatures, originating user-request hash, delegation attenuation (`act` chain), replay protection, and a **Cedar** policy over **OpenID AuthZEN 1.0**, appends every allow or deny decision to an append-only **Merkle log**, and forwards the call to the upstream tool only on `allow`.
 
 | Mandate | Meaning |
-| --- | --- |
-| `direct_request` | The user asked for this exact action and location. |
-| `user_goal` | The user set a goal. The agent picks calls inside the scope. |
-| `agent_initiated` | The agent acts on its own, inside a fixed read-only ceiling. |
-
-A sub-agent can receive only a narrower license. On current `main` the delegation chain is an RFC 8693 `act` claim. The English on-behalf-of sentence is only in [pull request #1](https://github.com/mlescaille/agent-town/pull/1).
+| :--- | :--- |
+| `direct_request` | The user asked for one exact action and location. |
+| `user_goal` | The user set a goal; the agent picks calls inside the granted scope and budget. |
+| `agent_initiated` | The agent acts on its own inside a fixed read-only ceiling (writes forbidden by Cedar). |
 
 ```mermaid
 sequenceDiagram
@@ -97,34 +80,39 @@ sequenceDiagram
   participant Agent
   participant Checkpoint
   participant PDP as Cedar PDP
-  participant Log
+  participant Log as Merkle Log
   participant Tool
   User->>Issuer: signed request
   Issuer->>Agent: license JWS
-  Agent->>Checkpoint: license plus justification
-  Checkpoint->>PDP: AuthZEN evaluation
+  Agent->>Checkpoint: license + signed justification
+  Checkpoint->>PDP: OpenID AuthZEN evaluation
   PDP-->>Checkpoint: allow or deny
   Checkpoint->>Log: append decision
   Checkpoint->>Tool: forward only if allowed
 ```
 
-## Layout
+---
+
+## Design Tradeoffs & What I Would Change at Scale
+
+- **External checkpoint enforcement over in-agent guardrails:** Prompt instructions and tool-wrapper hooks running inside the agent process share the agent's failure domain. Separating issuer, checkpoint, Cedar PDP, and Merkle log guarantees the calling agent can never forge its own mandate or skip logging.
+- **Three explicit mandates + signed justifications over coarse OAuth scopes:** Standard OAuth scopes say *what* an API permits, while Agent License also records *under whose authority* (`direct_request` vs. `user_goal` vs. `agent_initiated`) and requires the justification basis to match the mandate before Cedar evaluates the call.
+- **Localhost prototype (`127.0.0.1`) with serialized in-memory state:** Keeping budgets (`calls` Map), justification replay (`seen` Set), and Ed25519 keys local lets the entire protocol run in milliseconds with zero cloud dependencies, with bounded timeouts (`AbortSignal.timeout`) on the PDP, decision log, and upstream calls so a slow downstream never deadlocks the checkpoint.
+- **What I would change at scale:** Replace in-memory budget/replay state and the single-process promise queue with distributed atomic storage (such as Cloudflare Durable Objects, demonstrated in [`a2a-auth-broker`](https://github.com/mlescaille/a2a-auth-broker), or Redis/Spanner with TTLs), upgrade signatures to hybrid post-quantum (`MLDSA65-Ed25519`) backed by HSM/KMS keys, place the checkpoint in front of real MCP/HTTP tool gateways with mTLS, and replicate Merkle tree heads to an independent transparency witness.
+
+---
+
+## Docs & Repository Layout
 
 | Path | Role |
-| --- | --- |
-| `packages/cli` | The `agentlicense` command |
-| `packages/sdk` | `licensed(fetch)` |
-| `packages/core` | JWS, attenuation, Merkle log |
-| `services/` | Issuer, checkpoint, Cedar PDP, log |
-| `policies/mandates.cedar` | The policy the PDP loads |
-| `examples/demo` | Scripted walkthrough (`pnpm demo`) |
-| `site/` | Landing page and docs, no build step |
+| :--- | :--- |
+| `packages/cli` | The `agentlicense` CLI (`keys`, `issue`, `inspect`, `check`, `dev`) |
+| `packages/sdk` | `licensed(fetch)` wrapper for agent tool calls |
+| `packages/core` | Compact JWS signing/verification, monotonic attenuation, Merkle proofs |
+| `services/` | Independent Issuer, Checkpoint, Cedar AuthZEN PDP, and Merkle Log servers |
+| `policies/mandates.cedar` | Cedar policy evaluated by the PDP |
+| `examples/demo` | End-to-end 11-scenario walkthrough (`pnpm demo`) |
+| `site/` | Static landing page and rendered docs (`site/llms.txt`, `site/sitemap.xml`) |
+| `docs/` | [Quickstart](docs/quickstart.md), [Concepts](docs/concepts.md), [CLI](docs/cli.md), [SDK](docs/sdk.md), [Checkpoint](docs/checkpoint.md), [FAQ](docs/faq.md), [Roadmap](ROADMAP.md) |
 
-## Tests
-
-```sh
-pnpm test
-pnpm demo
-```
-
-`pnpm demo` ends with `demo: ok`.
+*(Note: this repository is a reference prototype and binds `agentlicense dev` to `127.0.0.1`.)*

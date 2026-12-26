@@ -18,7 +18,7 @@ Open `http://127.0.0.1:8080`. Docs are at `/docs/`.
 
 ## Deploy
 
-The repository is private. GitHub Pages and a public Vercel URL will not be reachable until it is public, or until the host is given access.
+The site is live at https://agent-license-seven.vercel.app and is served from this static folder with no build step.
 
 **Vercel.** Root directory `site`. Framework Other. Build command empty. `vercel.json` turns on clean URLs and trailing slashes. Canonical URLs in the HTML use `https://mlescaille.github.io/agent-town`. If Vercel is the host you actually use, change `scripts/site.config.json` and the canonical tags in `site/index.html`, then run `pnpm render-docs`.
 
